@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mastering Loudness Meter | mixindabox</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Space Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --brand-red: #FF0000;
+            --brand-black: #000000;
+            --brand-white: #FFFFFF;
+        }
+
+        body {
+            font-family: 'Space Mono', monospace;
+            background-color: var(--brand-black);
+            color: var(--brand-white);
+            scroll-behavior: smooth;
+        }
+
+        /* Brutalist UI Components */
+        .meter-card {
+            border: 2px solid #FFFFFF;
+            background: #050505;
+            padding: 2rem;
+            position: relative;
+        }
+
+        .drop-zone {
+            border: 2px dashed #444;
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+        
+        .drop-zone:hover, .drop-zone.drag-active {
+            border-color: #FF0000;
+            background: rgba(255, 0, 0, 0.05);
+        }
+
+        /* Meter Styling */
+        .meter-container {
+            width: 40px;
+            height: 300px;
+            background: #111;
+            border: 1px solid #333;
+            position: relative;
+            margin: 0 auto;
+        }
+        
+        .meter-bar {
+            width: 100%;
+            background: linear-gradient(to top, #00ff00 0%, #ffff00 70%, #ff0000 100%);
+            position: absolute;
+            bottom: 0;
+            height: 0%;
+            transition: height 0.05s linear;
+        }
+        
+        .peak-hold {
+            width: 100%;
+            height: 2px;
+            background: #FFFFFF;
+            position: absolute;
+            bottom: 0;
+            z-index: 10;
+            transition: bottom 0.5s ease-out;
+        }
+
+        .grid-lines {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            pointer-events: none;
+            z-index: 5;
+        }
+        
+        .grid-line {
+            width: 100%;
+            height: 1px;
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .digital-readout {
+            font-size: 3rem;
+            font-weight: 700;
+            color: #FF0000;
+            text-shadow: 0 0 10px rgba(255, 0, 0, 0.3);
+        }
+
+        button {
+            border: 2px solid #FFFFFF;
+            background: transparent;
+            color: #FFFFFF;
+            padding: 0.5rem 1.5rem;
+            text-transform: uppercase;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+
+        button:hover:not(:disabled) {
+            background: #FF0000;
+            border-color: #FF0000;
+            color: #FFFFFF;
+        }
+
+        button:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+        }
+
+        /* Canvas visualizer */
+        #visualizer {
+            width: 100%;
+            height: 100px;
+            background: #000;
+            border-top: 1px solid #333;
+            border-bottom: 1px solid #333;
+        }
+    </style>
+</head>
+<body class="selection:bg-red-600 selection:text-white flex flex-col min-h-screen">
+
+    <!-- HEADER (Consistent with MixTools) -->
+    <header class="text-center py-12 px-4 border-b border-zinc-800">
+        <h2 class="text-4xl md:text-6xl font-bold uppercase tracking-tighter leading-none mb-4">
+            LOUDNESS <span class="text-[#FF0000]">Meter</span>
+        </h1>
+        <p class="text-xs uppercase opacity-60 tracking-widest">Digital Metering Unit</p>
+    </header>
+
+    <main class="flex-grow container mx-auto px-4 py-8 max-w-5xl">
+        
+        <!-- CONTROL PANEL -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <!-- LEFT: FILE INPUT -->
+            <div class="lg:col-span-1 space-y-4">
+                <div class="meter-card h-full flex flex-col justify-center text-center">
+                    <div id="dropZone" class="drop-zone p-8 rounded flex flex-col items-center justify-center flex-grow min-h-[200px]">
+                        <svg class="w-12 h-12 text-zinc-500 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                        <p class="text-sm font-bold uppercase mb-2">Drop Mix/Master File</p>
+                        <p class="text-xs text-zinc-500 mb-4">WAV, MP3, AIFF</p>
+                        <input type="file" id="audioInput" accept="audio/*" class="hidden">
+                        <button onclick="document.getElementById('audioInput').click()">Upload File</button>
+                    </div>
+                    <div id="fileInfo" class="mt-4 text-xs text-[#FF0000] font-bold h-6"></div>
+                </div>
+            </div>
+
+            <!-- CENTER: METERS -->
+            <div class="lg:col-span-1">
+                <div class="meter-card h-full flex justify-center space-x-8">
+                    <!-- Left Channel -->
+                    <div class="flex flex-col items-center">
+                        <div class="meter-container">
+                            <div class="grid-lines">
+                                <div class="grid-line"></div> <!-- 0 -->
+                                <div class="grid-line"></div> <!-- -6 -->
+                                <div class="grid-line"></div> <!-- -12 -->
+                                <div class="grid-line"></div> <!-- -18 -->
+                                <div class="grid-line"></div> <!-- -24 -->
+                                <div class="grid-line"></div> <!-- -30 -->
+                                <div class="grid-line"></div> <!-- -60 -->
+                            </div>
+                            <div id="meterL" class="meter-bar"></div>
+                            <div id="peakL" class="peak-hold"></div>
+                        </div>
+                        <span class="mt-2 text-xs font-bold">L</span>
+                    </div>
+
+                    <!-- DB Labels -->
+                    <div class="flex flex-col justify-between py-[2px] h-[300px] text-[10px] text-zinc-500 font-bold">
+                        <span>0</span>
+                        <span>-3</span>
+                        <span>-6</span>
+                        <span>-12</span>
+                        <span>-18</span>
+                        <span>-24</span>
+                        <span>-30</span>
+                        <span>-60</span>
+                    </div>
+
+                    <!-- Right Channel -->
+                    <div class="flex flex-col items-center">
+                        <div class="meter-container">
+                            <div class="grid-lines">
+                                <div class="grid-line"></div>
+                                <div class="grid-line"></div>
+                                <div class="grid-line"></div>
+                                <div class="grid-line"></div>
+                                <div class="grid-line"></div>
+                                <div class="grid-line"></div>
+                                <div class="grid-line"></div>
+                            </div>
+                            <div id="meterR" class="meter-bar"></div>
+                            <div id="peakR" class="peak-hold"></div>
+                        </div>
+                        <span class="mt-2 text-xs font-bold">R</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT: READOUTS -->
+            <div class="lg:col-span-1 space-y-1">
+                <!-- Integrated LUFS (Simulated/Approximated for realtime) -->
+                <div class="meter-card text-center">
+                    <h5 class="text-xs case text-red-500 mb-2">Loudness Integration</h3>
+                    <div id="lufsDisplay" class="text-4xl font-bold text-white">-INF</div>
+                    <span class="text-sm font-bold text-green-500">LUFS</span>
+                </div>
+
+                <!-- True Peak -->
+                <div class="meter-card text-center">
+                    <h5 class="text-xs case text-red-500 mb-2">True Peak</h3>
+                    <div id="maxPeakDisplay" class="text-4xl font-bold text-white">-INF</div>
+                    <span class="text-sm font-bold text-green-500">dBTP</span>
+                </div>
+
+                <!-- Transport -->
+                <div class="flex justify-center space-x-4 pt-4">
+                    <button id="playBtn" disabled>Play</button>
+                    <button id="stopBtn" disabled>Stop</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- VISUALIZER -->
+        <div class="mt-8 border border-zinc-800">
+            <canvas id="visualizer"></canvas>
+        </div>
+
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="text-center py-12 border-t border-zinc-800 mt-auto">
+        <p class="text-[10px] uppercase opacity-40">mixindabox &copy; 2025</p>
+    </footer>
+
+    <script>
+        // Audio Context & Nodes
+        let audioCtx;
+        let sourceNode;
+        let analyzer;
+        let scriptProcessor;
+        let audioBuffer;
+        let isPlaying = false;
+        let startTime = 0;
+        let pausedAt = 0;
+
+        // UI Elements
+        const meterL = document.getElementById('meterL');
+        const meterR = document.getElementById('meterR');
+        const peakLDiv = document.getElementById('peakL');
+        const peakRDiv = document.getElementById('peakR');
+        const lufsDisplay = document.getElementById('lufsDisplay');
+        const maxPeakDisplay = document.getElementById('maxPeakDisplay');
+        const fileInfo = document.getElementById('fileInfo');
+        const playBtn = document.getElementById('playBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const canvas = document.getElementById('visualizer');
+        const canvasCtx = canvas.getContext('2d');
+
+        // State
+        let maxPeakDb = -100;
+        let integratedLoudnessSum = 0;
+        let integratedLoudnessCount = 0;
+        
+        // Drag & Drop
+        const dropZone = document.getElementById('dropZone');
+        
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, preventDefaults, false);
+        });
+        
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.add('drag-active'), false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.remove('drag-active'), false);
+        });
+
+        dropZone.addEventListener('drop', handleDrop, false);
+        document.getElementById('audioInput').addEventListener('change', handleFiles, false);
+
+        function handleDrop(e) {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            handleFiles({ target: { files: files } });
+        }
+
+        async function handleFiles(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            // Reset UI
+            resetMeters();
+            if(isPlaying) stopAudio();
+            
+            fileInfo.innerText = "LOADING...";
+            
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                
+                audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+                fileInfo.innerText = file.name.toUpperCase();
+                playBtn.disabled = false;
+                stopBtn.disabled = true;
+                
+                // Pre-calculate rough integrated loudness (simple RMS approx for MVP)
+                calculateOfflineLoudness(audioBuffer);
+
+            } catch (err) {
+                console.error(err);
+                fileInfo.innerText = "ERROR LOADING FILE";
+            }
+        }
+
+        function calculateOfflineLoudness(buffer) {
+            // Simplified "Integrated" calculation for the UI initial state
+            // Real EBU R128 is complex; this is a weighted RMS approximation for the demo.
+            const channel0 = buffer.getChannelData(0);
+            let sum = 0;
+            // Sample every 100th point for speed
+            for (let i = 0; i < channel0.length; i += 100) {
+                sum += channel0[i] * channel0[i];
+            }
+            const rms = Math.sqrt(sum / (channel0.length / 100));
+            const db = 20 * Math.log10(rms);
+            // K-weighting approximation offset (roughly -0.691 dB gain + filtering effects)
+            // We'll just display the raw RMS dBFS for now as "Integrated Est"
+            // lufsDisplay.innerText = db.toFixed(1); 
+        }
+
+        // Playback Logic
+        playBtn.addEventListener('click', togglePlay);
+        stopBtn.addEventListener('click', stopAudio);
+
+        function togglePlay() {
+            if (isPlaying) {
+                // Pause logic could go here, but for simple meter we'll just stop/start
+                stopAudio();
+            } else {
+                playAudio();
+            }
+        }
+
+        function playAudio() {
+            if (!audioBuffer) return;
+            
+            sourceNode = audioCtx.createBufferSource();
+            sourceNode.buffer = audioBuffer;
+            
+            analyzer = audioCtx.createAnalyser();
+            analyzer.fftSize = 2048;
+            
+            // ScriptProcessor for meter data (deprecated but widely supported for this simple use)
+            // Ideally AudioWorklet for production
+            scriptProcessor = audioCtx.createScriptProcessor(2048, 2, 2);
+            
+            scriptProcessor.onaudioprocess = processAudio;
+
+            sourceNode.connect(analyzer);
+            analyzer.connect(scriptProcessor);
+            scriptProcessor.connect(audioCtx.destination);
+            sourceNode.connect(audioCtx.destination); // Connect to output so we can hear it
+
+            sourceNode.start(0);
+            isPlaying = true;
+            playBtn.innerText = "PAUSE";
+            stopBtn.disabled = false;
+            
+            drawVisualizer();
+        }
+
+        function stopAudio() {
+            if (sourceNode) {
+                try { sourceNode.stop(); } catch(e){}
+                sourceNode.disconnect();
+            }
+            if (scriptProcessor) scriptProcessor.disconnect();
+            if (analyzer) analyzer.disconnect();
+            
+            isPlaying = false;
+            playBtn.innerText = "PLAY";
+            
+            // Reset instantaneous meters
+            meterL.style.height = '0%';
+            meterR.style.height = '0%';
+        }
+
+        function resetMeters() {
+            maxPeakDb = -100;
+            lufsDisplay.innerText = "-INF";
+            maxPeakDisplay.innerText = "-INF";
+            meterL.style.height = '0%';
+            meterR.style.height = '0%';
+            peakLDiv.style.bottom = '0%';
+            peakRDiv.style.bottom = '0%';
+        }
+
+        function processAudio(e) {
+            const left = e.inputBuffer.getChannelData(0);
+            const right = e.inputBuffer.getChannelData(1);
+            
+            let rmsL = 0;
+            let rmsR = 0;
+            let peakL = 0;
+            let peakR = 0;
+
+            // Calculate RMS and Peak for this buffer
+            for (let i = 0; i < left.length; i++) {
+                const l = left[i];
+                const r = right[i];
+                
+                rmsL += l * l;
+                rmsR += r * r;
+                
+                if (Math.abs(l) > peakL) peakL = Math.abs(l);
+                if (Math.abs(r) > peakR) peakR = Math.abs(r);
+            }
+
+            rmsL = Math.sqrt(rmsL / left.length);
+            rmsR = Math.sqrt(rmsR / right.length);
+            
+            const dbL = 20 * Math.log10(rmsL); // Instantaneous
+            const dbR = 20 * Math.log10(rmsR);
+            
+            const peakDbL = 20 * Math.log10(peakL);
+            const peakDbR = 20 * Math.log10(peakR);
+
+            // Update Max Peak Hold
+            const currentMax = Math.max(peakDbL, peakDbR);
+            if (currentMax > maxPeakDb) {
+                maxPeakDb = currentMax;
+                maxPeakDisplay.innerText = maxPeakDb.toFixed(1);
+            }
+
+            // Update Integrated (Momentary Average)
+            // A true LUFS meter requires 400ms windows and K-weighting filters.
+            // This is a simplified RMS average for UI demonstration.
+            const avgRms = (dbL + dbR) / 2;
+            if (isFinite(avgRms) && avgRms > -100) {
+                 // Simple smoothing
+                 lufsDisplay.innerText = avgRms.toFixed(1);
+            }
+
+            // Update UI Bars (Map -60dB to 0dB range to 0-100% height)
+            // Simple mapping: 0dB = 100%, -60dB = 0%
+            const mapDbToPercent = (db) => Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+            
+            meterL.style.height = `${mapDbToPercent(dbL)}%`;
+            meterR.style.height = `${mapDbToPercent(dbR)}%`;
+            
+            peakLDiv.style.bottom = `${mapDbToPercent(peakDbL)}%`;
+            peakRDiv.style.bottom = `${mapDbToPercent(peakDbR)}%`;
+        }
+
+        // Simple Oscilloscope Visualizer
+        function drawVisualizer() {
+            if (!isPlaying) return;
+
+            requestAnimationFrame(drawVisualizer);
+
+            const bufferLength = analyzer.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyzer.getByteTimeDomainData(dataArray);
+
+            canvasCtx.fillStyle = 'rgb(0, 0, 0)';
+            canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+            canvasCtx.lineWidth = 2;
+            canvasCtx.strokeStyle = 'rgb(255, 0, 0)';
+
+            canvasCtx.beginPath();
+
+            const sliceWidth = canvas.width * 1.0 / bufferLength;
+            let x = 0;
+
+            for(let i = 0; i < bufferLength; i++) {
+                const v = dataArray[i] / 128.0;
+                const y = v * canvas.height/2;
+
+                if(i === 0) {
+                    canvasCtx.moveTo(x, y);
+                } else {
+                    canvasCtx.lineTo(x, y);
+                }
+
+                x += sliceWidth;
+            }
+
+            canvasCtx.lineTo(canvas.width, canvas.height/2);
+            canvasCtx.stroke();
+        }
+
+        // Responsive Canvas
+        function resizeCanvas() {
+            canvas.width = canvas.parentElement.offsetWidth;
+            canvas.height = 100;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+    </script>
+</body>
+</html>
